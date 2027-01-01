@@ -114,13 +114,6 @@ option(WITH_ZLIB "Build with ZLIB" ON)
 if(WITH_ZLIB)
   find_package("ZLIB")
   set(HAVE_ZLIB ${ZLIB_FOUND})
-  if(ZLIB_FOUND)
-    set(ZLIB_LIBRARIES_FLAGS -lz)
-    if(NOT BUILD_SHARED_LIBS)
-      # When linking TagLib statically, zlib has to be linked explicitly.
-      set(ZLIB_INTERFACE_LINK_LIBRARIES ZLIB::ZLIB)
-    endif()
-  endif()
 endif()
 
 if(NOT WIN32)

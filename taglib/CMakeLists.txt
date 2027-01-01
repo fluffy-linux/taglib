@@ -539,15 +539,21 @@ target_include_directories(tag INTERFACE
 
 target_link_libraries(tag
   PRIVATE $<IF:$<TARGET_EXISTS:utf8::cpp>,utf8::cpp,$<$<TARGET_EXISTS:utf8cpp>:utf8cpp>>
-          $<$<TARGET_EXISTS:ZLIB::ZLIB>:ZLIB::ZLIB>
+          ${CMAKE_DL_LIBS}
 )
+
+if(HAVE_ZLIB)
+  add_library(tag_zlib MODULE toolkit/tzlibplugin.cpp)
+  target_link_libraries(tag_zlib PRIVATE tag ZLIB::ZLIB)
+  install(TARGETS tag_zlib LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
 
 set_target_properties(tag PROPERTIES
   VERSION ${TAGLIB_SOVERSION_MAJOR}.${TAGLIB_SOVERSION_MINOR}.${TAGLIB_SOVERSION_PATCH}
   SOVERSION ${TAGLIB_SOVERSION_MAJOR}
   INSTALL_NAME_DIR ${CMAKE_INSTALL_FULL_LIBDIR}
   DEFINE_SYMBOL MAKE_TAGLIB_LIB
-  INTERFACE_LINK_LIBRARIES "${ZLIB_INTERFACE_LINK_LIBRARIES}"
+  INTERFACE_LINK_LIBRARIES ""
   PUBLIC_HEADER "${tag_HDRS}"
 )
 if(NOT BUILD_SHARED_LIBS)

@@ -31,87 +31,68 @@
 #endif
 
 #ifdef HAVE_ZLIB
-# include <zlib.h>
-# include "tstring.h"
-# include "tdebug.h"
+# include <cstdint>
+# include <dlfcn.h>
 #endif
 
 using namespace TagLib;
 
-bool zlib::isAvailable()
+namespace
 {
+  using Decompress = void (*)(const ByteVector &, unsigned int, ByteVector &);
+
 #ifdef HAVE_ZLIB
 
-  return true;
+// The plugin that links zlib (tzlibplugin.cpp).  Few tags are compressed: it is
+// opened when the first one is read, and TagLib does without where there is none.
+#define ZLIB_PLUGIN "libtag_zlib.so"
 
-#else
+// What may be opened, said to who reads the library without running it:
+// <https://uapi-group.org/specifications/specs/elf_dlopen_metadata/>.
+#define DLOPEN_NOTE \
+  "[{\"feature\":\"zlib\",\"description\":\"compressed ID3v2 frames\"," \
+  "\"priority\":\"suggested\",\"soname\":[\"" ZLIB_PLUGIN "\"]}]"
+  const struct
+  {
+    uint32_t namesz, descsz, type;
+    char name[4];
+    alignas(4) char desc[sizeof DLOPEN_NOTE];
+  } dlopenNote __attribute__((used, section(".note.dlopen"), aligned(4)))
+    = { 4, sizeof DLOPEN_NOTE, 0x407c0c0a, "FDO", DLOPEN_NOTE };
 
-  return false;
-
-#endif
-}
-
-ByteVector zlib::decompress([[maybe_unused]] const ByteVector &data,
-                            unsigned int maxLength)
-{
-#ifdef HAVE_ZLIB
-
-  z_stream stream = {};
-
-  if(inflateInit(&stream) != Z_OK) {
-    debug("zlib::decompress() - Failed to initialize zlib.");
-    return ByteVector();
+  Decompress decompressFunction()
+  {
+    static const auto function = [] {
+      void *plugin = dlopen(ZLIB_PLUGIN, RTLD_NOW);
+      return plugin ? reinterpret_cast<Decompress>(dlsym(plugin, "taglib_zlib_decompress")) : nullptr;
+    }();
+    return function;
   }
 
-  ByteVector inData = data;
-
-  stream.avail_in = inData.size();
-  stream.next_in  = reinterpret_cast<Bytef *>(inData.data());
-
-  ByteVector outData;
-
-  do {
-    constexpr unsigned int chunkSize = 1024;
-    const size_t offset = outData.size();
-    outData.resize(outData.size() + chunkSize);
-
-    stream.avail_out = static_cast<uInt>(chunkSize);
-    stream.next_out  = reinterpret_cast<Bytef *>(outData.data() + offset);
-
-    if(const int result = inflate(&stream, Z_NO_FLUSH);
-       result == Z_STREAM_ERROR ||
-       result == Z_NEED_DICT ||
-       result == Z_DATA_ERROR ||
-       result == Z_MEM_ERROR)
-    {
-      if(result != Z_STREAM_ERROR)
-        inflateEnd(&stream);
-
-      debug("zlib::decompress() - Error reading compressed stream.");
-      return ByteVector();
-    }
-
-    outData.resize(outData.size() - stream.avail_out);
-
-    if(outData.size() > maxLength && maxLength != UINT_MAX) {
-      debug("zlib::decompress() - Too long compressed stream.");
-      outData.resize(maxLength);
-      break;
-    }
-  } while(stream.avail_out == 0);
-
-  inflateEnd(&stream);
-
-  return outData;
-
 #else
 
-  return ByteVector();
+  Decompress decompressFunction()
+  {
+    return nullptr;
+  }
 
 #endif
+}  // namespace
+
+bool zlib::isAvailable()
+{
+  return decompressFunction() != nullptr;
 }
 
-ByteVector zlib::decompress([[maybe_unused]] const ByteVector &data)
+ByteVector zlib::decompress(const ByteVector &data, unsigned int maxLength)
+{
+  ByteVector outData;
+  if(const Decompress function = decompressFunction())
+    function(data, maxLength, outData);
+  return outData;
+}
+
+ByteVector zlib::decompress(const ByteVector &data)
 {
   return decompress(data, UINT_MAX);
 }
